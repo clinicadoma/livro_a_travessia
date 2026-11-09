@@ -7,7 +7,9 @@
 //     certo em qualquer aparelho.
 //  2) Copia para a conta, automaticamente, toda gravação de chave doma_*.
 //  3) Trava a navegação no fim do nível liberado. Cada nível corresponde
-//     a um mês pago do plano (o Nível 1 é a Travessia, fora do livro).
+//     a um mês pago do plano (o nível interno 1 é a introdução O Meu Ano
+//     Inicia Agora, fora do livro; para o aluno ele aparece como
+//     "Nível Introdutório" — veja rotulo()).
 //
 // Mensagens com o código da página do livro no Wix:
 //   livro -> Wix: livroPedirProgresso | livroSalvarChaves | livroConcluirNivel | planosPreco
@@ -36,10 +38,15 @@
     var manifestRef = null;
     var concluindo = {};
 
-    function modoTeste() { return !!window.__domaModoTeste; }
+    // ?teste=tudo -> sem travas. ?teste=N -> simula um aluno no nível N.
+    function testePorNivel() { return !!window.__domaTesteNivel; }
+    function modoTeste() { return !!window.__domaModoTeste && !testePorNivel(); }
 
     function enviar(msg) {
         if (!dentroDoWix) return;
+        // Em teste por nível, nunca mexe no progresso real da conta
+        if (testePorNivel() && msg && (msg.acao === 'livroSalvarChaves' ||
+            msg.acao === 'livroConcluirNivel' || msg.acao === 'livroPedirProgresso')) return;
         try { window.parent.postMessage(msg, '*'); } catch (e) {}
     }
 
@@ -110,6 +117,7 @@
     window.addEventListener('message', function (event) {
         var d = event.data;
         if (!d || d.acao !== 'livroProgresso') return;
+        if (testePorNivel()) return; // em teste vale o aluno simulado, não a conta
         var primeira = !estado;
         estado = d;
         if (primeira) {
@@ -126,7 +134,33 @@
     });
 
     // Chamado pelo loader antes de injetar o core.js
+    // Aluno de mentira para o ?teste=N (N = nível interno)
+    function estadoSimulado(n) {
+        var concluidos = {};
+        for (var k = 1; k < n; k++) concluidos[k] = true;
+        return {
+            acao: 'livroProgresso', simulado: true, logado: true,
+            nivel1Concluido: n > 1, planoAtivo: n > 1,
+            nivelLiberado: n, mesesPagos: n - 1,
+            niveisConcluidos: concluidos, chaves: {}
+        };
+    }
+
+    function mostrarSeloTeste() {
+        try {
+            var selo = document.createElement('div');
+            selo.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:2147483001;background:#7c3aed;color:#fff;font:800 12px/1 Montserrat,sans-serif;padding:8px 12px;border-radius:999px;box-shadow:0 4px 12px rgba(0,0,0,0.25);pointer-events:none;';
+            selo.textContent = '🧪 TESTE · ' + rotulo(window.__domaTesteNivel) + ' (nada é salvo)';
+            document.body.appendChild(selo);
+        } catch (e) {}
+    }
+
     function preparar() {
+        if (testePorNivel()) {
+            estado = estadoSimulado(window.__domaTesteNivel);
+            mostrarSeloTeste();
+            return Promise.resolve();
+        }
         return new Promise(function (resolve) {
             if (!dentroDoWix) { resolve(); return; }
             resolverPreparo = resolve;
@@ -180,6 +214,15 @@
         } catch (e) { return ''; }
     }
 
+    // Nome do nível como o aluno vê no site.
+    // A numeração interna (1 = introdução "O Meu Ano Inicia Agora", 2 = começo
+    // do livro...) continua igual, porque é a que o Wix usa para liberar os
+    // níveis. Só o texto exibido muda: o 1 interno vira "Nível Introdutório",
+    // o 2 interno vira "Nível 1", e assim por diante.
+    function rotulo(n) {
+        return n <= 1 ? 'Nível Introdutório' : 'Nível ' + (n - 1);
+    }
+
     // Monta a mensagem certa para um nível fechado
     function motivoBloqueio(nivelAlvo) {
         if (!estado) {
@@ -189,10 +232,10 @@
             return { titulo: 'Entre na sua conta', texto: 'Para continuar a Travessia, entre na sua conta da Clínica Doma.' };
         }
         if (!estado.nivel1Concluido) {
-            return { titulo: 'Comece pelo Nível 1', texto: 'Conclua a Travessia inicial (Nível 1) para abrir o livro.' };
+            return { titulo: 'Comece pelo Nível Introdutório', texto: 'Conclua a introdução O Meu Ano Inicia Agora para abrir o livro.' };
         }
         if (!estado.planoAtivo) {
-            return { titulo: 'O Nível ' + nivelAlvo + ' é para assinantes', texto: 'Assine um plano para liberar o Nível ' + nivelAlvo + ' da Travessia.', planos: true };
+            return { titulo: 'O ' + rotulo(nivelAlvo) + ' é para assinantes', texto: 'Assine um plano para liberar o ' + rotulo(nivelAlvo) + ' da Travessia.', planos: true };
         }
         // Nível anterior ainda não escrito (5 a 11)
         var anterior = nivelAlvo - 1;
@@ -201,13 +244,13 @@
             return { titulo: 'Novos níveis em breve', texto: 'Você concluiu todos os níveis disponíveis até agora. Os próximos estão sendo preparados com carinho.' };
         }
         if (anterior >= 2 && !concluido(anterior)) {
-            return { titulo: 'Conclua o Nível ' + anterior, texto: 'Termine o Nível ' + anterior + ' para seguir em frente.' };
+            return { titulo: 'Conclua o ' + rotulo(anterior), texto: 'Termine o ' + rotulo(anterior) + ' para seguir em frente.' };
         }
         if ((estado.mesesPagos || 0) < nivelAlvo - 1) {
             var quando = estado.proximaRenovacao ? ' (em ' + dataCurta(estado.proximaRenovacao) + ')' : '';
-            return { titulo: 'Nível ' + anterior + ' concluído! 🎉', texto: 'O Nível ' + nivelAlvo + ' abre na próxima renovação do seu plano' + quando + '. Até lá, aproveite para revisitar o que já conquistou.' };
+            return { titulo: rotulo(anterior) + ' concluído! 🎉', texto: 'O ' + rotulo(nivelAlvo) + ' abre na próxima renovação do seu plano' + quando + '. Até lá, aproveite para revisitar o que já conquistou.' };
         }
-        return { titulo: 'Nível ' + nivelAlvo + ' ainda fechado', texto: 'Recarregue a página em instantes.' };
+        return { titulo: rotulo(nivelAlvo) + ' ainda fechado', texto: 'Recarregue a página em instantes.' };
     }
 
     // ---------------- aviso (modal) ----------------
@@ -270,6 +313,7 @@
         var n = nivelDaPagina(idx);
         if (!n || idx !== n.fim || concluido(n.nivel) || concluindo[n.nivel]) return;
         concluindo[n.nivel] = true;
+        if (testePorNivel()) { estado.niveisConcluidos[n.nivel] = true; return; }
         enviar({ acao: 'livroConcluirNivel', nivel: n.nivel });
     }
 
@@ -280,7 +324,7 @@
         atualizarAvisoInicial();
     }
     function atualizarAvisoInicial() {
-        if (!manifestRef || modoTeste() || !dentroDoWix) return;
+        if (!manifestRef || modoTeste() || (!dentroDoWix && !testePorNivel())) return;
         var n = nivelDaPagina(0);
         if (n && n.nivel > nivelLiberado()) {
             avisoInicialAtivo = true;
@@ -297,6 +341,11 @@
         entrouNaPagina: entrouNaPagina,
         depoisDoBoot: depoisDoBoot,
         nivelDaPagina: function (idx) { return nivelDaPagina(idx); },
+        // id da página onde começa um nível interno (null se ainda não existe)
+        inicioDoNivel: function (n) {
+            for (var i = 0; i < NIVEIS.length; i++) if (NIVEIS[i].nivel === n) return NIVEIS[i].inicio;
+            return null;
+        },
         estado: function () { return estado; }
     };
 })();

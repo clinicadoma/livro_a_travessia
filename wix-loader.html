@@ -49,19 +49,39 @@
     console.log("[doma-loader] quebra-cache desta carga:", CACHE_BUST);
 
     // ======================================================
-    // MODO DE TESTE — para testar um slide específico fora do Wix.
-    // Abra este arquivo direto no navegador com parâmetros na URL, ex:
-    //   wix-loader.html?teste=1&ir=pag-jogo-insights
-    // ?teste=1   -> libera VIP e ignora a trava de "página ainda não
-    //               alcançada", permitindo pular pra qualquer slide.
-    // ?ir=ID     -> depois de carregar, pula direto para esse id.
+    // MODO DE TESTE — para testar fora do Wix, abrindo este arquivo direto
+    // no navegador (GitHub Pages) com parâmetros na URL:
+    //
+    //   ?teste=intro   -> simula um aluno que só tem o Nível Introdutório
+    //                     (ao abrir o livro aparece a trava da introdução)
+    //   ?teste=1       -> simula um aluno com o Nível 1 liberado
+    //   ?teste=2, 3... -> idem para o Nível 2, 3...
+    //                     Abre direto no começo do nível e as travas valem:
+    //                     tente avançar para o nível seguinte para ver a
+    //                     mensagem que o aluno veria.
+    //   ?teste=tudo    -> libera tudo, sem nenhuma trava (o antigo teste=1)
+    //   ?ir=ID         -> depois de carregar, pula direto para esse id
+    //                     (combina com qualquer um dos anteriores)
+    //
+    // Os números são os que o aluno vê no site (Nível Introdutório, Nível 1,
+    // Nível 2...). Em modo de teste NADA é salvo na conta do Wix.
     // ======================================================
     var paramsURL = new URLSearchParams(window.location.search);
-    var modoTeste = paramsURL.get('teste') === '1';
+    var valorTeste = (paramsURL.get('teste') || '').trim().toLowerCase();
+    var modoTeste = valorTeste !== '';
     var irDireto = paramsURL.get('ir');
     if (modoTeste) {
+      // Desliga as travas antigas do core.js (VIP e "página ainda não
+      // alcançada"); as travas de nível ficam a cargo do niveis.js.
       window.__domaModoTeste = true;
-      console.log("[doma-loader] MODO DE TESTE ativado (VIP liberado, sem travas de progresso).");
+      if (valorTeste === 'intro' || valorTeste === '0') {
+        window.__domaTesteNivel = 1;                       // nível interno 1
+      } else if (/^[0-9]+$/.test(valorTeste)) {
+        window.__domaTesteNivel = parseInt(valorTeste, 10) + 1; // Nível N do site = interno N+1
+      }
+      console.log("[doma-loader] MODO DE TESTE:", window.__domaTesteNivel
+        ? "simulando o nível interno " + window.__domaTesteNivel
+        : "tudo liberado, sem travas");
     }
 
     var BASE        = BASE_REPO;
@@ -285,6 +305,9 @@
       // O 3º argumento é o mesmo quebra-cache, repassado para toda busca
       // de capítulo feita depois (dentro do core.js).
       return window.__domaBootstrap(manifest, BASE_CHUNKS, CACHE_BUST).then(function () {
+        if (!irDireto && window.__domaTesteNivel > 1 && window.DomaNiveis && window.DomaNiveis.inicioDoNivel) {
+          irDireto = window.DomaNiveis.inicioDoNivel(window.__domaTesteNivel);
+        }
         if (irDireto) {
           console.log("[doma-loader] pulando direto para:", irDireto);
           return window.irParaTela(irDireto);
